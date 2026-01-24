@@ -16,17 +16,18 @@ typedef struct node_t {
 	char path[MAX_PATH_LENGTH];
 	struct node_t *children[MAX_DIRECTORY_ENTRIES];
 	struct node_t *parent;
-	int children_count;
+	unsigned int children_count;
 } node_t;
 
 void create_tree(node_t *parent);
-void draw_tree(node_t *node, unsigned int lvl);
-void draw_node(node_t *node, char *buff, unsigned int lvl);
+void draw_tree_without_visual_formatting(node_t *node); 
+void draw_tree(node_t *node); 
+void draw_node(node_t *node, char *buff, unsigned int lvl, unsigned int node_number);
 
 int main() {
 	node_t root = {.name = ".", .path = "."};
 	create_tree(&root);
-	draw_tree(&root, 0U);
+	draw_tree(&root);
 }
 
 void create_tree(node_t *parent) {
@@ -72,34 +73,33 @@ void create_tree(node_t *parent) {
 	closedir(directory_pointer);
 }
 
-void draw_tree(node_t *node, unsigned int lvl) {
-	if (!lvl) {
-		puts(node->name);
-	} else {
-		char buff[5000];
-		memset(buff, '\0', sizeof(buff));
-		draw_node(node->parent, buff, lvl - 1);
-		printf("%s|_%s\n", buff, node->name);
-	}
-	for (int i = 0; i < node->children_count; i++) {
-		draw_tree((node->children)[i], lvl + 1);
+void draw_tree_without_visual_formatting(node_t *node) {
+	puts(node->path);
+	for (unsigned int child_number = 0; child_number < node->children_count; child_number++) {
+		draw_tree(node->children[child_number]);
 	}
 }
 
-void draw_node(node_t *node, char* buff, unsigned int lvl) {
-	node_t* parent = node->parent;
-	if (!parent) {
-		return;
+void draw_tree(node_t *root) {
+	puts(".");
+	for (unsigned int root_child_number = 0; root_child_number < root->children_count; root_child_number++) {
+		// move buff to heap instead of stack
+		char buff[5000];
+		memset(buff, '\0', sizeof(buff));
+		draw_node(*(root->children + root_child_number), buff, 0, root_child_number);
 	}
-	for (int node_index = 0; node_index < parent->children_count; node_index++) {
-		node_t *current_node = (parent->children)[node_index]; 
-		if (
-			!strcmp(current_node->path, node->path) && 
-			node_index + 1 < parent->children_count
-		) {
-			memset(buff + INDENTATION_SIZE * (lvl - 1), ' ', INDENTATION_SIZE * sizeof(char));
-			buff[INDENTATION_SIZE * (lvl - 1)] = '|';		
+} 
+
+void draw_node(node_t *node, char *buff, unsigned int lvl, unsigned int node_number) {
+	printf("%s%s%s\n", buff, "|_", node->name);
+	for (unsigned int child_number = 0; child_number < node->children_count; child_number++) {
+		char *indented_buff = buff + lvl * INDENTATION_SIZE;
+		// verify buffer overflow scenario
+		memset(indented_buff, ' ', INDENTATION_SIZE);
+		if (node_number < node->parent->children_count - 1) {
+			*indented_buff = '|';
 		}
+		draw_node(node->children[child_number], buff, lvl + 1, child_number);
+		memset(indented_buff, '\0', INDENTATION_SIZE);
 	}
-	draw_node(parent, buff, lvl - 1);
 }
