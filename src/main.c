@@ -9,6 +9,8 @@
 #define MAX_DIRECTORY_ENTRIES 1000
 #define MAX_PATH_LENGTH 1000
 
+#define INDENTATION_SIZE 2
+
 typedef struct node_t {
 	char name[MAX_NAME_LENGTH];
 	char path[MAX_PATH_LENGTH];
@@ -18,12 +20,13 @@ typedef struct node_t {
 } node_t;
 
 void create_tree(node_t *parent);
-void draw_tree(node_t *node);
+void draw_tree(node_t *node, unsigned int lvl);
+void draw_node(node_t *node, char *buff, unsigned int lvl);
 
 int main() {
 	node_t root = {.name = ".", .path = "."};
 	create_tree(&root);
-	draw_tree(&root);
+	draw_tree(&root, 0U);
 }
 
 void create_tree(node_t *parent) {
@@ -69,9 +72,34 @@ void create_tree(node_t *parent) {
 	closedir(directory_pointer);
 }
 
-void draw_tree(node_t *node) {
-	printf("%s\n", node->name);
-	for (int i = 0; i < node->children_count; i++) {
-		draw_tree((node->children)[i]);
+void draw_tree(node_t *node, unsigned int lvl) {
+	if (!lvl) {
+		puts(node->name);
+	} else {
+		char buff[5000];
+		memset(buff, '\0', sizeof(buff));
+		draw_node(node->parent, buff, lvl - 1);
+		printf("%s|_%s\n", buff, node->name);
 	}
+	for (int i = 0; i < node->children_count; i++) {
+		draw_tree((node->children)[i], lvl + 1);
+	}
+}
+
+void draw_node(node_t *node, char* buff, unsigned int lvl) {
+	node_t* parent = node->parent;
+	if (!parent) {
+		return;
+	}
+	for (int node_index = 0; node_index < parent->children_count; node_index++) {
+		node_t *current_node = (parent->children)[node_index]; 
+		if (
+			!strcmp(current_node->path, node->path) && 
+			node_index + 1 < parent->children_count
+		) {
+			memset(buff + INDENTATION_SIZE * (lvl - 1), ' ', INDENTATION_SIZE * sizeof(char));
+			buff[INDENTATION_SIZE * (lvl - 1)] = '|';		
+		}
+	}
+	draw_node(parent, buff, lvl - 1);
 }
