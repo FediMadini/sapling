@@ -1,10 +1,12 @@
+#define _DEFAULT_SOURCE
+
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_DIRECTORY_ENTRIES 1000
+#define MAX_DIRECTORY_ENTRIES 5 
 
 #define INDENTATION_SIZE 4 
 
@@ -16,20 +18,26 @@ typedef struct node_t {
 	unsigned int children_count;
 } node_t;
 
-void create_tree(node_t *parent);
-void draw_tree_without_visual_formatting(node_t *node); 
-void draw_tree(node_t *node); 
-void draw_node(node_t *node, char *buff, unsigned int lvl, unsigned int node_number);
+void create_directory_tree(node_t *parent, unsigned char skip_open_dir, unsigned int level);
+void draw_directory_tree_without_visual_formatting(node_t *node); 
+void draw_directory_tree(node_t *node); 
+void draw_directory_tree_node(node_t *node, char *buff, unsigned int level, unsigned int node_number);
 
 unsigned int directory_tree_depth = 0;
 
 int main() {
 	node_t root = {.name = ".", .path = "."};
-	create_tree(&root);
-	draw_tree(&root);
+	create_directory_tree(&root, 0, 0);
+	draw_directory_tree(&root);
 }
 
-void create_tree(node_t *node) {
+void create_directory_tree(node_t *node, unsigned char skip_open_dir, unsigned int level) {
+	if (directory_tree_depth < level) {
+		directory_tree_depth = level;
+	}
+	if (skip_open_dir) {
+		return;
+	}
 	DIR *directory_pointer = opendir(node->path);
 	if (!directory_pointer) {
 		if (errno != ENOTDIR) {
@@ -69,41 +77,42 @@ void create_tree(node_t *node) {
 		char* node_child_path = (char*) calloc(node_child_path_length + 1, sizeof(char));
 		if (!node_child_pointer || !node_child_name || !node_child_path) {
 			perror("unable to allocate heap memory for a new node");
-			exit(-1);
+			exit(EXIT_FAILURE);
 		}
 
 		strcpy(node_child_name, directory_entry_pointer->d_name);
-		strcat(node_child_path, node->path);
+		strcpy(node_child_path, node->path);
 		strcat(node_child_path, "/"); /* linux path seperator */
 		strcat(node_child_path, node_child_name);
 		
 		node_child_pointer->name = node_child_name;
 		node_child_pointer->path = node_child_path;
 		
-		node->children[(node->children_count)++] = node_child_pointer;
+		node_child_pointer->children_count = 0;
 		node_child_pointer->parent = node;
+		node->children[(node->children_count)++] = node_child_pointer;
 		
-		#ifdef _dirent_have_d_type 
-			if (directory_entry_pointer->d_type != dt_dir) {
-				continue;
+		#if defined(_DIRENT_HAVE_D_TYPE) && defined(DT_DIR)
+			if (directory_entry_pointer->d_type == DT_DIR) {
+				create_directory_tree(node_child_pointer, 0, level + 1);
+			} else {
+				create_directory_tree(node_child_pointer, 1, level + 1);
 			}
+		#else
+			create_directory_tree(node_child_pointer, 0, level + 1);
 		#endif
-		create_tree(node_child_pointer);
-	}
-	if (!node->children_count) {
-		directory_tree_depth++;
 	}
 	closedir(directory_pointer);
 }
 
-void draw_tree_without_visual_formatting(node_t *node) {
+void draw_directory_tree_without_visual_formatting(node_t *node) {
 	puts(node->path);
 	for (unsigned int child_number = 0; child_number < node->children_count; child_number++) {
-		draw_tree(node->children[child_number]);
+		draw_directory_tree_without_visual_formatting(node->children[child_number]);
 	}
 }
 
-void draw_tree(node_t *root) {
+void draw_directory_tree(node_t *root) {
 	puts(".");
 	for (unsigned int root_child_number = 0; root_child_number < root->children_count; root_child_number++) {
 		/*
@@ -115,25 +124,24 @@ void draw_tree(node_t *root) {
 		char* buff = (char*) calloc(buff_length + 1, sizeof(char));
 		if (!buff) {
 			perror("unable to allocate heap memory for buffer");
-			exit(-1);
+			exit(EXIT_FAILURE);
 		}
-		draw_node(*(root->children + root_child_number), buff, 0, root_child_number);
+		draw_directory_tree_node(*(root->children + root_child_number), buff, 0, root_child_number);
 	}
 } 
 
-void draw_node(node_t *node, char *buff, unsigned int lvl, unsigned int node_number) {
+void draw_directory_tree_node(node_t *node, char *buff, unsigned int level, unsigned int node_number) {
 	char indented_marker[INDENTATION_SIZE + 1] = {0};
 	memset(indented_marker, '_', INDENTATION_SIZE);
 	*indented_marker = '|';
 	printf("%s%s%s\n", buff, indented_marker, node->name);
 	for (unsigned int child_number = 0; child_number < node->children_count; child_number++) {
-		char *indented_buff = buff + lvl * INDENTATION_SIZE;
-		// verify buffer overflow scenario
+		char *indented_buff = buff + level * INDENTATION_SIZE;
 		memset(indented_buff, ' ', INDENTATION_SIZE);
 		if (node_number < node->parent->children_count - 1) {
 			*indented_buff = '|';
 		}
-		draw_node(node->children[child_number], buff, lvl + 1, child_number);
+		draw_directory_tree_node(node->children[child_number], buff, level + 1, child_number);
 		memset(indented_buff, '\0', INDENTATION_SIZE);
 	}
 }
