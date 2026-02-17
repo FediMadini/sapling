@@ -6,11 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define INDENTATION_SIZE 4 
-#define MAX_DIRECTORY_ENTRIES 6 
+#define MAX_DIRECTORY_ENTRIES 1000 
 
-#define MAX_COMMAND_ARGUMENTS_COUNT 4
 #define FOLLOW_SYMBOLIC_LINKS_FLAG "-l"
 #define SHOW_HIDDEN_FILES_FLAG "-a"
 
@@ -18,6 +18,9 @@
 
 typedef enum {
 	ERROR_TEXT_COLOR = 31,
+	DIRECTORY_TEXT_COLOR = 32,
+	SYMBOLIC_LINK_TEXT_COLOR = 36,
+	FILE_TEXT_COLOR = 33,
 	DEFAULT_TEXT_COLOR = 39
 } ansi_color_code;
 
@@ -35,76 +38,92 @@ typedef struct {
 	bool follow_symbolic_links;
 } command_flags_t;
 
+void create_directory_tree(node_t *parent, unsigned int level);
+void draw_directory_tree_node(node_t *node, unsigned int level, bool is_last_child);
 
-
-void create_directory_tree(node_t *parent, command_flags_t *command_flags, bool skip_open_dir, unsigned int level);
-void draw_directory_tree_without_visual_formatting(node_t *node); 
-void draw_directory_tree(node_t *node); 
-void draw_directory_tree_node(node_t *node, char *buff, unsigned int level, unsigned int node_number);
-
-unsigned int directory_tree_depth = 0;
+unsigned int DIRECTORY_TREE_DEPTH = 0;
+command_flags_t COMMAND_FLAGS = {
+	.show_hidden_files = false,
+	.follow_symbolic_links = false
+};
 
 int main(int argc, char **argv) {
-	if (argc > MAX_COMMAND_ARGUMENTS_COUNT) {
-		fputs("invalid argument count", stderr);
-		exit(EXIT_FAILURE);
-	}
 	// assignment can be skipped because the omitted fields are assigned their type's default falsy value
-	command_flags_t command_flags = {.show_hidden_files = false, .follow_symbolic_links = false};
-	node_t root = {.displayed_name = NULL, .path = NULL, .displayed_name_text_color = DEFAULT_TEXT_COLOR};
+	node_t root = {
+		.displayed_name = NULL,
+		.path = NULL,
+		.parent = NULL,
+		.children_count = 0,
+		.displayed_name_text_color = DEFAULT_TEXT_COLOR
+	};
 	for (unsigned int argument_number = 1; argument_number < argc; argument_number++) {
 		if (strcmp(*(argv + argument_number), SHOW_HIDDEN_FILES_FLAG) == 0) {
 			// this test checks for duplicate arguments, e.g command with duplicates : my-tree -a -a -a
-			if (command_flags.show_hidden_files) {
+			if (COMMAND_FLAGS.show_hidden_files) {
 				fprintf(stderr, "invalid argument: %s flag has been used more than once\n", SHOW_HIDDEN_FILES_FLAG);
 				exit(EXIT_FAILURE);
 			}
-			command_flags.show_hidden_files = true;
+			COMMAND_FLAGS.show_hidden_files = true;
 		} else if (strcmp(*(argv + argument_number), FOLLOW_SYMBOLIC_LINKS_FLAG) == 0) {
-			if (command_flags.follow_symbolic_links) {
+			if (COMMAND_FLAGS.follow_symbolic_links) {
 				fprintf(stderr, "invalid argument: %s flag has been used more than once\n", FOLLOW_SYMBOLIC_LINKS_FLAG);
 				exit(EXIT_FAILURE);
 			}
-			command_flags.follow_symbolic_links = true;
+			COMMAND_FLAGS.follow_symbolic_links = true;
 		} else if (root.path == NULL) {
-			root.path = *(argv + argument_number);	
+			char *root_path = *(argv + argument_number);
+			root.path = (char *) calloc(strlen(root_path) + 1, sizeof(char));
+			if (root.path == NULL) {
+				perror("failed to allocate heap memory for root node");
+				exit(EXIT_FAILURE);
+			}
+			strcpy(root.path, root_path);
+			char *path_basename = basename(root_path);
+			root.displayed_name = (char *) calloc(strlen(path_basename) + 1, sizeof(char));
+			if (root.displayed_name == NULL) {
+				perror("failed to allocate heap memory for root node");	
+				exit(EXIT_FAILURE);
+			}
+			strcpy(root.displayed_name, path_basename);
 		} else {
 			fprintf(stderr, "invalid argument: %s\n", *(argv + argument_number));
 			exit(EXIT_FAILURE);
 		}
 	}
-	char filename[500] = {0};
-	if (root.path) {
-		int (*stat_function_pointer) (const char * restrict, struct stat * restrict);
-		stat_function_pointer = command_flags.follow_symbolic_links ? stat : lstat;
-		struct stat stat_buff;
-		if (stat_function_pointer(root.path, &stat_buff) == -1) {
-			perror("failed to verify the path argument");
-			exit(EXIT_FAILURE);
-		} else if (!S_ISDIR(stat_buff.st_mode)) {
-			fprintf(stderr, "invalid argument: %s path is not a directory\n", root.path);
-			exit(EXIT_FAILURE);
-		}
-		unsigned int root_path_length = strlen(root.path) + 1;
-		char root_path_copy[root_path_length];
-		root_path_copy[root_path_length - 1] = '\0';
-		strcpy(root_path_copy, root.path);
-		// a copy of root.displayed_name is required because basename may modify the contents of its path parameter
-		char *basename_tmp = basename(root_path_copy);
-		root.displayed_name = strncpy(filename, basename_tmp, sizeof(filename) - 1);
-	} else {
+	if (root.path == NULL) {
 		root.displayed_name = ".";
 		root.path = ".";
+		root.displayed_name_text_color = DIRECTORY_TEXT_COLOR;
 	}
-	create_directory_tree(&root, &command_flags, false, 0);
-	draw_directory_tree(&root);
+	create_directory_tree(&root, 0);
+	draw_directory_tree_node(&root, 0, false);
 }
 
-void create_directory_tree(node_t *node, command_flags_t *command_flags, bool skip_open_dir, unsigned int level) {
-	if (directory_tree_depth < level) {
-		directory_tree_depth = level;
+void create_directory_tree(node_t *node, unsigned int level) {
+	if (DIRECTORY_TREE_DEPTH < level) {
+		DIRECTORY_TREE_DEPTH = level;
 	}
-	if (skip_open_dir) {
+	if (node->displayed_name_text_color == DEFAULT_TEXT_COLOR) {
+		struct stat stat_buff;
+		if (lstat(node->path, &stat_buff) == 0) {
+			if (S_ISDIR(stat_buff.st_mode)) {
+				node->displayed_name_text_color = DIRECTORY_TEXT_COLOR;	
+			} else if (S_ISLNK(stat_buff.st_mode)) {
+				node->displayed_name_text_color = SYMBOLIC_LINK_TEXT_COLOR;	
+			} else {
+				node->displayed_name_text_color = FILE_TEXT_COLOR;	
+			}	
+		} else {
+			node->displayed_name_text_color = ERROR_TEXT_COLOR;
+			char *error_cause_message = strerror(errno);
+			fprintf(stderr, "failed to obtain information about the file %s: %s\n", node->path, error_cause_message);
+		}
+	}
+	bool skip_open_directory = COMMAND_FLAGS.follow_symbolic_links ? 
+		node->displayed_name_text_color != DIRECTORY_TEXT_COLOR &&
+		node->displayed_name_text_color != SYMBOLIC_LINK_TEXT_COLOR : 
+		node->displayed_name_text_color != DIRECTORY_TEXT_COLOR;
+	if (skip_open_directory) {
 		return;
 	}
 	DIR *directory_pointer = opendir(node->path);
@@ -137,7 +156,7 @@ void create_directory_tree(node_t *node, command_flags_t *command_flags, bool sk
 			(directory_entry_pointer->d_ino == 0) ||
 			(strcmp(directory_entry_pointer->d_name, ".") == 0) ||
 			(strcmp(directory_entry_pointer->d_name, "..") == 0) ||
-			(!command_flags->show_hidden_files && *directory_entry_pointer->d_name == '.')
+			(!COMMAND_FLAGS.show_hidden_files && *directory_entry_pointer->d_name == '.')
 		) {
 			continue;
 		}
@@ -167,67 +186,63 @@ void create_directory_tree(node_t *node, command_flags_t *command_flags, bool sk
 		node->children[(node->children_count)++] = node_child_pointer;
 		
 		#if defined(_DIRENT_HAVE_D_TYPE) && defined(DT_DIR) && defined(DT_LNK)
-			skip_open_dir = command_flags->follow_symbolic_links ? 
-				directory_entry_pointer->d_type != DT_DIR && directory_entry_pointer->d_type != DT_LNK :
-				directory_entry_pointer->d_type != DT_DIR;
-		#else
-			skip_open_dir = false;
-			if (!command_flags->follow_symbolic_links) {
-				struct stat stat_buff;
-				if (lstat(node_child_pointer->path, &stat_buff) == 0) {
-					skip_open_dir = !S_ISDIR(stat_buff.st_mode);
-				} else {
-					node_child_pointer->displayed_name_text_color = ERROR_TEXT_COLOR;
-					skip_open_dir = true;	
-					char *error_cause_message = strerror(errno);
-					fprintf(stderr, "failed to obtain information about the file %s: %s", node->path, error_cause_message);
-				}
-			}
+			if (directory_entry_pointer->d_type == DT_DIR) {
+				node_child_pointer->displayed_name_text_color = DIRECTORY_TEXT_COLOR;	
+			} else if (directory_entry_pointer->d_type == DT_LNK) {
+				node_child_pointer->displayed_name_text_color = SYMBOLIC_LINK_TEXT_COLOR;	
+			} else {
+				node_child_pointer->displayed_name_text_color = FILE_TEXT_COLOR;	
+			}		
 		#endif
-		create_directory_tree(node_child_pointer, command_flags, skip_open_dir, level + 1);
+		create_directory_tree(node_child_pointer, level + 1);
 	}
 	closedir(directory_pointer);
 }
 
-void draw_directory_tree_without_visual_formatting(node_t *node) {
-	puts(node->path);
-	for (unsigned int child_number = 0; child_number < node->children_count; child_number++) {
-		draw_directory_tree_without_visual_formatting(node->children[child_number]);
-	}
-}
-
-void draw_directory_tree(node_t *root) {
-	printf(ANSI_ESCAPE_SEQUENCE_FORMAT "%s" ANSI_ESCAPE_SEQUENCE_FORMAT "\n", (int) root->displayed_name_text_color, root->displayed_name, (int) DEFAULT_TEXT_COLOR);
-
-	for (unsigned int root_child_number = 0; root_child_number < root->children_count; root_child_number++) {
-		/*
-		 * buff_length can be -1 if the directory tree depth is 0, similarly, when the directory tree depth
-		 * is 1 buff_length will be 0, however, for the first case, this loop is not entered and in the
-		 * second case the buff is not accessed also because the loop is not entered.
-		 */
-		size_t buff_length = INDENTATION_SIZE * (directory_tree_depth - 1);
-		char* buff = (char*) calloc(buff_length + 1, sizeof(char));
-		if (!buff) {
-			perror("failed to allocate heap memory for buffer");
-			exit(EXIT_FAILURE);
+void draw_directory_tree_node(node_t *node, unsigned int level, bool is_last_child) {
+	static char *buff = NULL;
+	static char indented_marker[INDENTATION_SIZE + 1] = {0};
+	static char symbolic_link_target_path[1000] = {0};
+	// only allocate heap memory once
+	if (buff == NULL) {
+		size_t buff_length = INDENTATION_SIZE * (DIRECTORY_TREE_DEPTH - 1);
+		buff = (char *) calloc(buff_length + 1, sizeof(char));
+		if (buff == NULL) {
+			perror("failed to allocate heap memory for drawing buffer");
 		}
-		draw_directory_tree_node(*(root->children + root_child_number), buff, 0, root_child_number);
 	}
-} 
+	printf("%s%s" ANSI_ESCAPE_SEQUENCE_FORMAT "%s" ANSI_ESCAPE_SEQUENCE_FORMAT,
+			buff,
+			indented_marker,
+			(int) node->displayed_name_text_color,
+			node->displayed_name,
+			(int) DEFAULT_TEXT_COLOR);
 
-void draw_directory_tree_node(node_t *node, char *buff, unsigned int level, unsigned int node_number) {
-	char indented_marker[INDENTATION_SIZE + 1] = {0};
-	memset(indented_marker, '_', INDENTATION_SIZE);
-	*indented_marker = '|';
-	printf("%s%s", buff, indented_marker);
-	printf(ANSI_ESCAPE_SEQUENCE_FORMAT "%s" ANSI_ESCAPE_SEQUENCE_FORMAT "\n", (int) node->displayed_name_text_color, node->displayed_name, (int) DEFAULT_TEXT_COLOR);
-	for (unsigned int child_number = 0; child_number < node->children_count; child_number++) {
-		char *indented_buff = buff + level * INDENTATION_SIZE;
+	if (node->displayed_name_text_color == SYMBOLIC_LINK_TEXT_COLOR) {
+		size_t number_of_bytes_written = readlink(node->path,
+				symbolic_link_target_path,
+				sizeof(symbolic_link_target_path));
+		if (number_of_bytes_written != -1) {
+			symbolic_link_target_path[number_of_bytes_written] = '\0';
+			printf("->%s", symbolic_link_target_path);
+		}
+	}
+	putchar('\n');
+	char *indented_buff = buff;
+	if (level > 0) {
+		indented_buff += (level - 1) * INDENTATION_SIZE;
 		memset(indented_buff, ' ', INDENTATION_SIZE);
-		if (node_number < node->parent->children_count - 1) {
+		if (!is_last_child) {
 			*indented_buff = '|';
 		}
-		draw_directory_tree_node(node->children[child_number], buff, level + 1, child_number);
-		memset(indented_buff, '\0', INDENTATION_SIZE);
+	}
+	memset(indented_marker, '_', INDENTATION_SIZE);
+	*indented_marker = '|';
+	for (unsigned int child_number = 0; child_number < node->children_count; child_number++) {
+		draw_directory_tree_node(node->children[child_number], level + 1, child_number == node->children_count - 1);
+	}
+
+	if (level > 0) {
+		indented_buff[0] = '\0';
 	}
 }
