@@ -2,7 +2,7 @@
 
 set -e
 
-./build_script.sh "-D_POSIX_C_SOURCE=200809L" "-DTEST"
+./build_script.sh "-g" "-D_POSIX_C_SOURCE=200809L" "-DTEST"
 
 export all_files="0 0/1A 0/1A/2A 0/1A/2A/3A 0/1A/2A/3B 0/1A/2A/3C 0/1A/2B 0/1A/2B/3A 0/1A/2B/3B 0/1A/2B/3C 0/1A/2C 0/1A/2C/3A 0/1A/2C/3B 0/1A/2C/3C 0/1B 0/1B/2A 0/1B/2A/3A 0/1B/2A/3B 0/1B/2A/3C 0/1B/2B 0/1B/2B/3A 0/1B/2B/3B 0/1B/2B/3C 0/1B/2C 0/1B/2C/3A 0/1B/2C/3B 0/1B/2C/3C 0/1C 0/1C/2A 0/1C/2A/3A 0/1C/2A/3B 0/1C/2A/3C 0/1C/2B 0/1C/2B/3A 0/1C/2B/3B 0/1C/2B/3C 0/1C/2C 0/1C/2C/3A 0/1C/2C/3B 0/1C/2C/3C"
 
@@ -102,8 +102,30 @@ echo "sixth test: readdir failed for 0/1B/2A/3A"
 export files_with_readdir_errors=0/1B/2A/3A
 ./bin/sapling 0
 
+echo "seventh test: readdir failed for 0/1A/2B"
+export files_with_readdir_errors=0/1A/2B
+./bin/sapling 0
+
+##############################################
+
+rm -rf 0
+
+all_files="0 0/1A 0/1A/2A 0/1B"
+
+for file in $all_files; 
+do
+	mkdir $file
+done
+
+echo "eighth test"
+export all_files=0:0/1A:0/1A/2A:0/1B
+export files_with_readdir_errors=""
+./bin/sapling 0
+
 unset files_with_readdir_errors
+
+##############################################
 
 echo "********** readdir tests - end **********"
 
-#rm -rf 0
+rm -rf 0

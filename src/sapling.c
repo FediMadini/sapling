@@ -45,7 +45,6 @@ static void draw_directory_tree(
 void draw_directory_tree_without_visual_effect(FilePathBuffer *file_path_buffer);
 
 static CommandFlags COMMAND_FLAGS;
-static unsigned int DIRECTORY_TREE_DIRECTORY_COUNT, DIRECTORY_TREE_FILE_COUNT;
 
 int main(int argc, char **argv) {
 
@@ -100,7 +99,6 @@ int main(int argc, char **argv) {
 	}
 
 	draw_directory_tree(&file_path_buff, DEFAULT_TEXT_COLOR, false, 0);
-	printf("\n%u directories, %u files\n", DIRECTORY_TREE_DIRECTORY_COUNT, DIRECTORY_TREE_FILE_COUNT);
 }
 
 static void draw_directory_tree(
@@ -166,9 +164,6 @@ static void draw_directory_tree(
 		displayed_file_name_text_color != SYMBOLIC_LINK_TEXT_COLOR : 
 		displayed_file_name_text_color != DIRECTORY_TEXT_COLOR;
 	
-	displayed_file_name_text_color == DIRECTORY_TEXT_COLOR ?
-		DIRECTORY_TREE_DIRECTORY_COUNT++ : DIRECTORY_TREE_FILE_COUNT++;
-
 	DIR *open_directory_pointer = NULL;
 
 	if (!skip_open_directory) {
@@ -185,7 +180,7 @@ static void draw_directory_tree(
 	}
 
 	printf(
-		"\n%s%s" ANSI_ESCAPE_SEQUENCE_FORMAT "%s" ANSI_ESCAPE_SEQUENCE_FORMAT "%s%s",
+		"%s%s" ANSI_ESCAPE_SEQUENCE_FORMAT "%s" ANSI_ESCAPE_SEQUENCE_FORMAT "%s%s\n",
 		indentation_buff,
 		indentation_marker,
 		(int) displayed_file_name_text_color,
@@ -206,24 +201,41 @@ static void draw_directory_tree(
 	}
 
 	char *local_indentation_buff = NULL;
-	char previous_directory_entry_file_name_buff[256] = {0};
-	AnsiColorCode previous_directory_entry_color_code = DEFAULT_TEXT_COLOR;
 
-	char *current_directory_file_path = NULL;
+	if (level > 0) {
+		// we can switch to a dynamic array instead
+		if (level == DISPLAYED_TREE_MAX_DEPTH) {
+			fprintf(stderr, "reached maximum depth");
+			exit(EXIT_FAILURE);
+		}
+		/* fill the next level indentation buffer once, when there is an entry in the directory */
+		size_t indentation_offset = INDENTATION_SIZE * (level - 1);
+		local_indentation_buff = indentation_buff + indentation_offset;
+		memset(local_indentation_buff, ' ', INDENTATION_SIZE);
+		if (!is_last_directory_entry) {
+			*local_indentation_buff = '|';
+		}
+	}
 
+	char *current_directory_path = NULL;
 	#ifdef TEST
-		current_directory_file_path = strdup(file_path_buffer_file_path(file_path_buff));
+		current_directory_path = strdup(file_path_buffer_file_path(file_path_buff));
 	#endif
 
+	char previous_directory_entry_file_name_buff[256] = {0};
+	AnsiColorCode previous_directory_entry_color_code = DEFAULT_TEXT_COLOR;
+	
 	while (true) {
 		errno = 0;
 		struct dirent *directory_entry_pointer = wrap_readdir(
 				open_directory_pointer,
-				current_directory_file_path);
-		// we need a copy of the value set to errno by wrap_readdir since errno is a global variabe
-		// and it can be modified by other functions
-		unsigned int local_errno = errno;
+				current_directory_path);
+
 		if (directory_entry_pointer == NULL) {
+			// we need a copy of the value set to errno by wrap_readdir since errno is a global variabe
+			// and it can be modified by other functions
+			int local_errno = errno;
+
 			if (*previous_directory_entry_file_name_buff != '\0') {
 				draw_directory_tree(
 						file_path_buff,
@@ -244,10 +256,7 @@ static void draw_directory_tree(
 				file_path_buffer_append(file_path_buff, error_message_buff);
 				draw_directory_tree(file_path_buff, ERROR_TEXT_COLOR, true, level + 1);
 			}
-			/* clear the indentation filled for the next level */
-			if (local_indentation_buff != NULL) {
-				*local_indentation_buff = '\0';
-			}
+			
 			break;
 		}
 
@@ -265,19 +274,6 @@ static void draw_directory_tree(
 					previous_directory_entry_color_code,
 					false,
 					level + 1);
-		} else if (level > 0) {
-			// we can switch to a dynamic array instead
-			if (level == DISPLAYED_TREE_MAX_DEPTH) {
-				fprintf(stderr, "reached maximum depth");
-				exit(EXIT_FAILURE);
-			}
-			/* fill the next level indentation buffer once, when there is an entry in the directory */
-			size_t indentation_offset = INDENTATION_SIZE * (level - 1);
-			local_indentation_buff = indentation_buff + indentation_offset;
-			memset(local_indentation_buff, ' ', INDENTATION_SIZE);
-			if (!is_last_directory_entry) {
-				*local_indentation_buff = '|';
-			}
 		}
 
 		size_t number_of_bytes_written = snprintf(
@@ -302,6 +298,10 @@ static void draw_directory_tree(
 				previous_directory_entry_color_code = FILE_TEXT_COLOR;
 			}		
 		#endif
+	}
+	/* clear the indentation filled for the next level */
+	if (local_indentation_buff != NULL) {
+		*local_indentation_buff = '\0';
 	}
 
 	file_path_buffer_pop(file_path_buff);
